@@ -112,6 +112,15 @@
         </div>
     </header>
 
+    <!-- Banner Mode Preview Guru (Tampil saat guru mempratinjau tampilan ujian siswa) -->
+    <div id="teacher-preview-banner" class="hidden bg-amber-500 text-slate-950 px-4 py-2 text-xs sm:text-sm font-bold flex flex-wrap items-center justify-between gap-2 sticky top-[61px] sm:top-[65px] z-30 shadow-sm no-print">
+        <span>MODE PREVIEW GURU — Tampilan ini mensimulasikan layar ujian siswa (jawaban &amp; pengawas tidak direkam).</span>
+        <button type="button" onclick="exitTeacherPreviewMode()"
+            class="px-3.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition shrink-0">
+            &larr; Kembali ke Portal Guru
+        </button>
+    </div>
+
     <!-- ==================== KONTEN UTAMA ==================== -->
     <main class="relative z-10 flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col">
 
@@ -2789,6 +2798,9 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
         let currentTeacher = null;
         let isOperatorAuthenticated = false;
         let currentTeacherTab = "overview";
+        let isTeacherPreviewMode = false;
+        let activeTeacherSubjectId = null;
+        let activeTeacherClassFilter = "ALL";
         let verifiedStudentCode = "";
         let verifiedStudentClass = "";
         let activeExamSession = null;
@@ -3333,6 +3345,9 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
             if (screenName === "welcome") {
                 currentTeacher = null;
                 isOperatorAuthenticated = false;
+                isTeacherPreviewMode = false;
+                const prevBanner = document.getElementById("teacher-preview-banner");
+                if (prevBanner) prevBanner.classList.add("hidden");
                 if (examTimerInterval) {
                     clearInterval(examTimerInterval);
                     examTimerInterval = null;
@@ -3352,7 +3367,12 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
             const iconLogout = document.getElementById("icon-header-logout");
             if (!btn || !label) return;
 
-            if (currentScreen === "exam") {
+            if (currentScreen === "exam" && isTeacherPreviewMode) {
+                btn.className = "px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white border border-indigo-700 shadow-sm font-bold text-xs sm:text-sm transition inline-flex items-center gap-1.5";
+                label.textContent = "Tutup Preview";
+                if (iconHome) iconHome.classList.add("hidden");
+                if (iconLogout) iconLogout.classList.add("hidden");
+            } else if (currentScreen === "exam") {
                 btn.className = "px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-700 shadow-sm font-bold text-xs sm:text-sm transition inline-flex items-center gap-1.5";
                 label.textContent = "Kumpulkan Ujian";
                 if (iconHome) iconHome.classList.add("hidden");
@@ -3376,7 +3396,9 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
         }
 
         function handleHeaderPrimaryAction() {
-            if (currentScreen === "exam") {
+            if (currentScreen === "exam" && isTeacherPreviewMode) {
+                exitTeacherPreviewMode();
+            } else if (currentScreen === "exam") {
                 openSubmitConfirmModal();
             } else if (currentScreen === "teacher" && currentTeacherTab !== "overview") {
                 switchTeacherTab("overview");
@@ -3760,27 +3782,35 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
 
         function startExamSession(sessionObj) {
             activeExamSession = sessionObj;
-            examSessionDirty = true;
+            examSessionDirty = !isTeacherPreviewMode;
             lastPassageIdRendered = null;
             lastRenderedQuestionKey = null;
-            persistActiveExamSession(true);
+            if (!isTeacherPreviewMode) {
+                persistActiveExamSession(true);
+            }
 
             switchScreenInternal("exam");
 
             document.getElementById("exam-subject-title").textContent = sessionObj.subjectTitle || "Ujian";
-            document.getElementById("exam-student-meta").textContent =
-                `Peserta: ${sessionObj.studentName} (${sessionObj.nisn}) • Kelas ${sessionObj.className}`;
+            document.getElementById("exam-student-meta").textContent = isTeacherPreviewMode
+                ? `Pratinjau Guru: ${currentTeacher?.name || "Guru"} • Simulasi Tampilan Peserta Ujian`
+                : `Peserta: ${sessionObj.studentName} (${sessionObj.nisn}) • Kelas ${sessionObj.className}`;
 
             const integrityBadge = document.getElementById("exam-integrity-badge");
             if (integrityBadge) {
-                const activeMon = appState.config?.enableIntegrityMonitor !== false;
-                integrityBadge.textContent = activeMon ? "Pengawas Aktif" : "Mode Standar";
-                integrityBadge.className = activeMon
-                    ? "px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"
-                    : "px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200";
+                if (isTeacherPreviewMode) {
+                    integrityBadge.textContent = "Mode Preview Guru";
+                    integrityBadge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300";
+                } else {
+                    const activeMon = appState.config?.enableIntegrityMonitor !== false;
+                    integrityBadge.textContent = activeMon ? "Pengawas Aktif" : "Mode Standar";
+                    integrityBadge.className = activeMon
+                        ? "px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        : "px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200";
+                }
             }
 
-            if (appState.config?.requireFullscreen) {
+            if (appState.config?.requireFullscreen && !isTeacherPreviewMode) {
                 requestExamFullscreen();
             }
 
@@ -4282,6 +4312,10 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
 
         function openSubmitConfirmModal() {
             if (!activeExamSession) return;
+            if (isTeacherPreviewMode) {
+                exitTeacherPreviewMode();
+                return;
+            }
             const qs = activeExamSession.questions || [];
             let answeredCount = 0;
             let doubtCount = 0;
@@ -4333,7 +4367,7 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
         }
 
         function recordProctorViolation(reasonText) {
-            if (currentScreen !== "exam" || !activeExamSession) return;
+            if (currentScreen !== "exam" || !activeExamSession || isTeacherPreviewMode) return;
             if (appState.config?.enableIntegrityMonitor === false) return;
 
             const logs = activeExamSession.proctorLogs || [];
@@ -4959,13 +4993,13 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
                             <p class="text-xs text-slate-500">Kelas: ${escapeHtml(targetTxt)} • Jadwal: ${formatDisplayDate(s.scheduleDate)} (${s.startTime || "07:30"} - ${s.endTime || "16:00"})</p>
                         </div>
                         <div class="flex flex-wrap items-center gap-2 shrink-0">
-                            <button type="button" onclick="quickOpenTeacherSubject('${escapeHtml(s.id)}', 'bank')"
+                            <button type="button" onclick="previewTeacherSubjectExam('${escapeHtml(s.id)}')"
                                 class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs transition">
-                                Bank Soal
+                                Preview
                             </button>
-                            <button type="button" onclick="quickOpenTeacherSubject('${escapeHtml(s.id)}', 'manage')"
+                            <button type="button" onclick="quickOpenTeacherSubject('${escapeHtml(s.id)}', 'bank')"
                                 class="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold text-xs transition">
-                                Kelola Paket
+                                Kelola
                             </button>
                             <button type="button" onclick="quickOpenTeacherSubject('${escapeHtml(s.id)}', 'results')"
                                 class="px-3 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-amber-800 border border-amber-200 font-semibold text-xs transition">
@@ -4977,7 +5011,61 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
             }).join("");
         }
 
+        function previewTeacherSubjectExam(subjectId) {
+            const subj = (appState.subjects || []).find(s => s.id === subjectId);
+            if (!subj) return;
+
+            const examQuestions = buildStudentExamQuestions(subj);
+            if (examQuestions.length === 0) {
+                showToast("Belum ada soal aktif yang diujikan pada mata pelajaran ini.", "warning");
+                return;
+            }
+
+            isTeacherPreviewMode = true;
+            const prevBanner = document.getElementById("teacher-preview-banner");
+            if (prevBanner) prevBanner.classList.remove("hidden");
+
+            const durationMs = Math.max(1, Number(subj.durationMinutes || 60)) * 60 * 1000;
+            const previewSession = {
+                studentName: currentTeacher?.name || "Pratinjau Guru",
+                nisn: "PREVIEW",
+                className: (subj.allClasses || !subj.targetClasses?.length) ? "Semua Kelas" : subj.targetClasses.join(", "),
+                accessCodeUsed: "PREVIEW",
+                subjectId: subj.id,
+                subjectTitle: subj.title,
+                kkm: Number(subj.kkm || 75),
+                showScore: subj.showScore !== false,
+                showReview: subj.showReview !== false,
+                questions: examQuestions,
+                passages: subj.passages || [],
+                answers: {},
+                doubts: {},
+                proctorLogs: [],
+                currentIndex: 0,
+                startedAt: Date.now(),
+                endTimeMs: Date.now() + durationMs
+            };
+
+            startExamSession(previewSession);
+        }
+
+        function exitTeacherPreviewMode() {
+            isTeacherPreviewMode = false;
+            const prevBanner = document.getElementById("teacher-preview-banner");
+            if (prevBanner) prevBanner.classList.add("hidden");
+
+            if (examTimerInterval) {
+                clearInterval(examTimerInterval);
+                examTimerInterval = null;
+            }
+            activeExamSession = null;
+            switchScreenInternal("teacher");
+            switchTeacherTab("overview");
+        }
+
         function quickOpenTeacherSubject(subjectId, targetTab) {
+            activeTeacherSubjectId = subjectId;
+            activeTeacherClassFilter = "ALL";
             switchTeacherTab(targetTab);
             if (targetTab === "bank") {
                 const classSel = document.getElementById("teacher-class-select");
@@ -5021,7 +5109,7 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
         function initTeacherBankSelectors() {
             const classSel = document.getElementById("teacher-class-select");
             if (!classSel) return;
-            const prevClass = classSel.value || "ALL";
+            const prevClass = activeTeacherClassFilter || classSel.value || "ALL";
             classSel.innerHTML = `<option value="ALL">Semua Kelas</option>` +
                 (appState.classes || []).map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
             classSel.value = prevClass;
@@ -5030,10 +5118,11 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
 
         function onTeacherClassChange() {
             const classFilter = document.getElementById("teacher-class-select")?.value || "ALL";
+            activeTeacherClassFilter = classFilter;
             const subjSel = document.getElementById("teacher-subject-select");
             if (!subjSel) return;
 
-            const prevSubj = subjSel.value;
+            const prevSubj = activeTeacherSubjectId || subjSel.value;
             const allowed = getTeacherAllowedSubjects().filter(s =>
                 classFilter === "ALL" || isSubjectAvailableForClass(s, classFilter)
             );
@@ -5056,6 +5145,9 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
 
         function onTeacherSubjectChange() {
             const subj = getSelectedBankSubject();
+            if (subj) {
+                activeTeacherSubjectId = subj.id;
+            }
             const metaText = document.getElementById("teacher-subject-meta-text");
             const editorContainer = document.getElementById("teacher-editor-container");
             const bankCard = document.getElementById("teacher-bank-questions-card");
@@ -5949,7 +6041,7 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
         function initTeacherManageSelectors() {
             const classSel = document.getElementById("manage-class-select");
             if (!classSel) return;
-            const prevClass = classSel.value || "ALL";
+            const prevClass = activeTeacherClassFilter || classSel.value || "ALL";
             classSel.innerHTML = `<option value="ALL">Semua Kelas</option>` +
                 (appState.classes || []).map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
             classSel.value = prevClass;
@@ -5958,9 +6050,10 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
 
         function onManageClassChange() {
             const classFilter = document.getElementById("manage-class-select")?.value || "ALL";
+            activeTeacherClassFilter = classFilter;
             const subjSel = document.getElementById("manage-subject-select");
             if (!subjSel) return;
-            const prevSubj = subjSel.value;
+            const prevSubj = activeTeacherSubjectId || subjSel.value;
             const allowed = getTeacherAllowedSubjects().filter(s =>
                 classFilter === "ALL" || isSubjectAvailableForClass(s, classFilter)
             );
@@ -5979,6 +6072,7 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
         function onManageSubjectChange() {
             const subj = getSelectedManageSubject();
             if (!subj) return;
+            activeTeacherSubjectId = subj.id;
             document.getElementById("manage-duration-input").value = subj.durationMinutes || 60;
             document.getElementById("manage-kkm-input").value = subj.kkm || 75;
             document.getElementById("manage-show-score").checked = subj.showScore !== false;
