@@ -5288,10 +5288,12 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
             if (countBadge) countBadge.textContent = passages.length;
             if (!sel || !directList) return;
 
-            sel.innerHTML = `<option value="">-- Tanpa Teks Bacaan (Soal Mandiri) --</option>` +
-                passages.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)}</option>`).join("");
+            const prevVal = sel.value || "";
+         sel.innerHTML = `<option value="">-- Tanpa Teks Bacaan (Soal Mandiri) --</option>` +
+             passages.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)}</option>`).join("");
 
-            const currentVal = sel.value || "";
+         const currentVal = passages.some(p => p.id === prevVal) ? prevVal : "";
+         sel.value = currentVal;
             directList.innerHTML = `
                 <button type="button" onclick="selectPassageForQuestion('')"
                     class="w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition ${currentVal === "" ? "bg-indigo-600 text-white" : "bg-white hover:bg-indigo-100 text-slate-700"}">
