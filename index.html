@@ -2087,6 +2087,9 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
             deleteAllResults: async () => ({ ok: false }),
             refreshResults: async () => {},
             refreshAllState: async () => {},
+            loadTeachers: async () => {},
+            refreshSubjectsOnce: async () => {},
+            loadSingleSubject: async () => null,
             checkStudentAlreadyDone: async () => false,
             setSubjectsRealtime: () => {}
         };
@@ -2172,33 +2175,40 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
                 }
 
                 const basePath = ["artifacts", appId, "public", "data"];
-                const configDocRef = doc(db, ...basePath, "cbt_state", "main_config");
-                const subjectsColRef = collection(db, ...basePath, "cbt_subjects");
-                const resultsColRef = collection(db, ...basePath, "cbt_results");
+             const configDocRef = doc(db, ...basePath, "cbt_state", "main_config");
+             const teachersDocRef = doc(db, ...basePath, "cbt_state", "teachers_registry");
+             const subjectsColRef = collection(db, ...basePath, "cbt_subjects");
+             const resultsColRef = collection(db, ...basePath, "cbt_results");
 
-                window.cloudSync.enabled = true;
-                window.cloudSync.uid = auth.currentUser?.uid || "public_client";
-                if (typeof window.updateCloudStatusBadge === "function") {
-                    window.updateCloudStatusBadge(true);
-                }
+             window.cloudSync.enabled = true;
+             window.cloudSync.uid = auth.currentUser?.uid || "public_client";
+             if (typeof window.updateCloudStatusBadge === "function") {
+                 window.updateCloudStatusBadge(true);
+             }
 
-                window.cloudSync.saveConfig = async (state) => {
-                    try {
-                        const cleanCfg = { ...(state.config || {}) };
-                        delete cleanCfg.operatorPin;
-                        await setDoc(configDocRef, {
-                            config: cleanCfg,
-                            classes: state.classes || [],
-                            studentCodes: state.studentCodes || [],
-                            teachers: state.teachers || [],
-                            updatedAt: Date.now()
-                        }, { merge: true });
-                        return { ok: true };
-                    } catch (err) {
-                        console.warn("Gagal menyimpan konfigurasi ke Cloud:", err);
-                        return { ok: false, error: err };
-                    }
-                };
+             window.cloudSync.saveConfig = async (state) => {
+                 try {
+                     const cleanCfg = { ...(state.config || {}) };
+                     delete cleanCfg.operatorPin;
+                     await Promise.all([
+                         setDoc(configDocRef, {
+                             config: cleanCfg,
+                             classes: state.classes || [],
+                             studentCodes: state.studentCodes || [],
+                             teachers: deleteField(),
+                             updatedAt: Date.now()
+                         }, { merge: true }),
+                         setDoc(teachersDocRef, {
+                             teachers: state.teachers || [],
+                             updatedAt: Date.now()
+                         }, { merge: true })
+                     ]);
+                     return { ok: true };
+                 } catch (err) {
+                     console.warn("Gagal menyimpan konfigurasi ke Cloud:", err);
+                     return { ok: false, error: err };
+                 }
+             };
 
                 window.cloudSync.saveSubject = async (subjectObj) => {
                     if (!subjectObj || !subjectObj.id) return { ok: false };
@@ -2298,24 +2308,70 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
                     }
                 };
 
-                window.cloudSync.refreshAllState = async () => {
-                    try {
-                        const [cfgSnap, subjSnap] = await Promise.all([
-                            getDoc(configDocRef),
-                            getDocs(subjectsColRef)
-                        ]);
-                        if (cfgSnap.exists() && typeof window.applyCloudData === "function") {
-                            window.applyCloudData({ ...cfgSnap.data(), _ignoreSubjects: true });
-                        }
-                        const loadedSubjs = [];
-                        subjSnap.forEach(d => loadedSubjs.push({ id: d.id, ...d.data() }));
-                        if (loadedSubjs.length > 0 && typeof window.applyCloudSubjects === "function") {
-                            window.applyCloudSubjects(loadedSubjs, false);
-                        }
-                    } catch (err) {
-                        console.warn("Gagal menyegarkan data dari Cloud:", err);
-                    }
-                };
+                window.cloudSync.loadTeachers = async () => {
+                 try {
+                     const tchSnap = await getDoc(teachersDocRef);
+                     if (tchSnap.exists() && Array.isArray(tchSnap.data()?.teachers)) {
+                         appState.teachers = tchSnap.data().teachers;
+                         return;
+                     }
+                     const cfgSnap = await getDoc(configDocRef);
+                     if (cfgSnap.exists() && Array.isArray(cfgSnap.data()?.teachers)) {
+                         appState.teachers = cfgSnap.data().teachers;
+                     }
+                 } catch (err) {
+                     console.warn("Gagal memuat daftar guru:", err);
+                 }
+             };
+
+             window.cloudSync.refreshSubjectsOnce = async () => {
+                 try {
+                     const subjSnap = await getDocs(subjectsColRef);
+                     const loadedSubjs = [];
+                     subjSnap.forEach(d => loadedSubjs.push({ id: d.id, ...d.data() }));
+                     if (loadedSubjs.length > 0 && typeof window.applyCloudSubjects === "function") {
+                         window.applyCloudSubjects(loadedSubjs, false);
+                     }
+                 } catch (err) {
+                     console.warn("Gagal memuat daftar mata pelajaran:", err);
+                 }
+             };
+
+             window.cloudSync.loadSingleSubject = async (subjectId) => {
+                 if (!subjectId) return null;
+                 try {
+                     const snap = await getDoc(doc(subjectsColRef, String(subjectId)));
+                     if (snap.exists()) {
+                         const fullSubj = { id: snap.id, ...snap.data() };
+                         const idx = (appState.subjects || []).findIndex(s => s.id === fullSubj.id);
+                         if (idx >= 0) appState.subjects[idx] = fullSubj;
+                         else appState.subjects.push(fullSubj);
+                         (fullSubj.questions || []).forEach(q => {
+                             if (q && q.id) examAuthoritativeQuestionsMap.set(q.id, { ...q });
+                         });
+                         return fullSubj;
+                     }
+                 } catch (err) {
+                     console.warn("Gagal memuat paket soal mata pelajaran:", err);
+                 }
+                 return null;
+             };
+
+             window.cloudSync.refreshAllState = async (includeSubjects = false) => {
+                 try {
+                     const cfgSnap = await getDoc(configDocRef);
+                     if (cfgSnap.exists() && typeof window.applyCloudData === "function") {
+                         const cfgData = { ...cfgSnap.data(), _ignoreSubjects: true };
+                         delete cfgData.teachers;
+                         window.applyCloudData(cfgData);
+                     }
+                     if (includeSubjects) {
+                         await window.cloudSync.refreshSubjectsOnce();
+                     }
+                 } catch (err) {
+                     console.warn("Gagal menyegarkan data dari Cloud:", err);
+                 }
+             };
 
                 window.cloudSync.checkStudentAlreadyDone = async (nisn, subjectId) => {
                     try {
@@ -2352,15 +2408,16 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
                 };
 
                 onSnapshot(configDocRef, (snap) => {
-                    if (snap.exists() && typeof window.applyCloudData === "function") {
-                        window.applyCloudData({ ...snap.data(), _ignoreSubjects: true });
-                    }
-                }, (err) => {
-                    console.warn("Listener real-time konfigurasi:", err);
-                });
+                 if (snap.exists() && typeof window.applyCloudData === "function") {
+                     const cfgData = { ...snap.data(), _ignoreSubjects: true };
+                     delete cfgData.teachers;
+                     window.applyCloudData(cfgData);
+                 }
+             }, (err) => {
+                 console.warn("Listener real-time konfigurasi:", err);
+             });
 
-                window.cloudSync.setSubjectsRealtime(true);
-                await window.cloudSync.refreshAllState();
+             await window.cloudSync.refreshAllState(false);
 
                 if (typeof window.syncPendingResultsQueue === "function") {
                     window.syncPendingResultsQueue(true);
@@ -2852,26 +2909,29 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
             return clean;
         }
 
-        function buildSanitizedLocalStorageSnapshot() {
-            // Jika Cloud aktif dan pengguna saat ini bukan Guru/Operator, jangan simpan kunci jawaban & kode guru di localStorage siswa
-            const isCloudPublicStudent = Boolean(window.cloudSync && window.cloudSync.enabled && !currentTeacher && !isOperatorAuthenticated);
-            if (!isCloudPublicStudent) {
-                return appState;
-            }
-            return {
-                ...appState,
-                teachers: (appState.teachers || []).map(t => ({
-                    id: t.id,
-                    name: t.name,
-                    active: t.active,
-                    subjectIds: t.subjectIds || []
-                })),
-                subjects: (appState.subjects || []).map(s => ({
-                    ...s,
-                    questions: (s.questions || []).map(stripAnswerKeysFromQuestion)
-                }))
-            };
-        }
+        function stripHeavyBase64Images(obj) {
+         return JSON.parse(JSON.stringify(obj || {}), (key, val) => {
+             if (typeof val === "string" && val.startsWith("data:image/")) {
+                 return "";
+             }
+             return val;
+         });
+     }
+
+     function buildSanitizedLocalStorageSnapshot() {
+         const isCloudPublicStudent = Boolean(window.cloudSync && window.cloudSync.enabled && !currentTeacher && !isOperatorAuthenticated);
+         const cleanBase = stripHeavyBase64Images({
+             ...appState,
+             teachers: isCloudPublicStudent ? [] : (appState.teachers || []),
+             subjects: (appState.subjects || []).map(s => ({
+                 ...s,
+                 questions: isCloudPublicStudent
+                     ? (s.questions || []).map(stripAnswerKeysFromQuestion)
+                     : (s.questions || [])
+             }))
+         });
+         return cleanBase;
+     }
 
         function saveAppState(syncOpts = false) {
             try {
@@ -3511,7 +3571,10 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
             }
 
             switchScreenInternal("login");
-            refreshStudentSubjectDropdown();
+         if (window.cloudSync && window.cloudSync.enabled) {
+             await window.cloudSync.refreshSubjectsOnce();
+         }
+         refreshStudentSubjectDropdown();
         }
 
         function refreshStudentSubjectDropdown() {
@@ -3644,10 +3707,13 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
         async function handleStudentLogin(e) {
             if (e && e.preventDefault) e.preventDefault();
             const studentName = (document.getElementById("student-name")?.value || "").trim();
-            const nisn = (document.getElementById("student-nisn")?.value || "").trim();
-            const className = document.getElementById("student-class")?.value || verifiedStudentClass;
-            const subjId = document.getElementById("student-subject")?.value;
-            const subj = (appState.subjects || []).find(s => s.id === subjId);
+         const nisn = (document.getElementById("student-nisn")?.value || "").trim();
+         const className = document.getElementById("student-class")?.value || verifiedStudentClass;
+         const subjId = document.getElementById("student-subject")?.value;
+         if (window.cloudSync && window.cloudSync.enabled && subjId) {
+             await window.cloudSync.loadSingleSubject(subjId);
+         }
+         let subj = (appState.subjects || []).find(s => s.id === subjId);
 
             if (!studentName || !nisn || !subj) return;
 
@@ -4883,16 +4949,13 @@ Pembahasan: Sejak UU No. 8 Tahun 2022, ibu kota Kalsel berkedudukan di Banjarbar
             const code = (inp?.value || "").trim().toUpperCase();
             if (!code) return;
 
-            let teacher = (appState.teachers || []).find(t =>
-                t.active !== false && String(t.code || "").trim().toUpperCase() === code
-            );
+            if (window.cloudSync && window.cloudSync.enabled) {
+             await window.cloudSync.loadTeachers();
+         }
 
-            if (!teacher && window.cloudSync && window.cloudSync.enabled) {
-                await window.cloudSync.refreshAllState();
-                teacher = (appState.teachers || []).find(t =>
-                    t.active !== false && String(t.code || "").trim().toUpperCase() === code
-                );
-            }
+         const teacher = (appState.teachers || []).find(t =>
+             t.active !== false && String(t.code || "").trim().toUpperCase() === code
+         );
 
             if (!teacher) {
                 if (err) err.classList.remove("hidden");
